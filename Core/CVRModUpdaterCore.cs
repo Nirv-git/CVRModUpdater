@@ -22,7 +22,7 @@ namespace CVRModUpdater.Core
 {
     public static class CVRModUpdaterCore
     {
-        internal const string VERSION = "1.0.9";
+        internal const string VERSION = "1.0.10";
         public static string Version => VERSION;
 
         private static readonly Dictionary<string, string> oldToNewModNames = new Dictionary<string, string>()
@@ -46,7 +46,7 @@ namespace CVRModUpdater.Core
 
         private static List<FailedUpdateInfo> failedUpdates = new List<FailedUpdateInfo>();
 
-        private static MelonPreferences_Entry<bool> toFromBroken, resolveDependencies, resolveOptionalDependencies, popUpMsg;
+        private static MelonPreferences_Entry<bool> toFromBroken, resolveDependencies, resolveOptionalDependencies, popUpMsg, doNotDownload;
 
         [DllImport("User32.dll", CharSet = CharSet.Unicode)] //Removes dependency for System.Windows.Forms but keeps same functionality 
         private static extern int MessageBox(IntPtr nWnd, string text, string title, uint type);
@@ -59,6 +59,8 @@ namespace CVRModUpdater.Core
             resolveDependencies = prefCategory.CreateEntry("resolveDependencies", true, "Attempt to download missing required dependencies");
             resolveOptionalDependencies = prefCategory.CreateEntry("resolveOptionalDependencies", false, "Also attempt to download missing OPTIONAL dependencies");
             popUpMsg = prefCategory.CreateEntry("popUpMsg", true, "Display pop up messsage box if mods are updated or moved to/from broken");
+            doNotDownload = prefCategory.CreateEntry("doNotDownload", false, "DISABLES updating mods automatically, only notifies!");
+
 
             if (float.TryParse(diplayTimeEntry.GetValueAsString(), out float diplayTime))
                 postUpdateDisplayDuration = diplayTime;
@@ -126,8 +128,9 @@ namespace CVRModUpdater.Core
 
             currentStatus = "";
             DownloadAndUpdateMods();
-
-            if (toUpdateCount == 0)
+            if (doNotDownload.Value)
+                currentStatus = "Automatic updates are DISABLED - Only Notifiying user";
+            else if (toUpdateCount == 0)
                 currentStatus = "All installed mods are already up to date !";
             else if (failedUpdates.Count > 0)
                 currentStatus = $"{failedUpdates.Count} mods failed to update ({toUpdateCount - failedUpdates.Count}/{toUpdateCount} succeeded)";
@@ -450,7 +453,8 @@ namespace CVRModUpdater.Core
                                     var newFileName = redirUrl.Split('/').Last();
 
                                     var newPath = "Mods/" + newFileName;
-                                    MelonLogger.Warning($"Adding Dependency '{newPath}' for Mod '{modtoCheck.Value.name}'");
+                                    if (!doNotDownload.Value) 
+                                        MelonLogger.Warning($"Adding Dependency '{newPath}' for Mod '{modtoCheck.Value.name}'");
                                     toUpdate.Add(remoteDep.name, new ModDetail(remoteDep.name, remoteDep.version, newPath, remoteDep.downloadUrl, remoteDep.hash));
                                     depList.Add("   " + remoteDep.name);
                                 }
@@ -466,14 +470,32 @@ namespace CVRModUpdater.Core
 
             if (popUpMsg.Value && ((updateList.Count > 0) || (depList.Count > 0) || (fromBrokenList.Count > 0) || (toBrokenList.Count > 0)))
             {
-                msg =
-                    (updateList.Count > 0 ? "Downloading updates for:\n" + string.Join("\n", updateList) + "\n" : "") +
-                    (depList.Count > 0 ? "Adding the following mod dependencies:\n" + string.Join("\n", depList) + "\n" : "") +
-                    (fromBrokenList.Count > 0 ? "Moving from the broken folder:\n" + string.Join("\n", fromBrokenList) + "\n" : "") +
-                    (toBrokenList.Count > 0 ? "Moving to the broken folder:\n" + string.Join("\n", toBrokenList) : "");
-
-                new Thread(new ThreadStart(SpawnMessage)).Start();
+                if (doNotDownload.Value)
+                {
+                    msg =
+                        "-- Updates for Mods found --" + "\n" +
+                        (updateList.Count > 0 ? "Mod Updates:\n" + string.Join("\n", updateList) + "\n" : "") +
+                        (depList.Count > 0 ? "Missing Mod dependencies:\n" + string.Join("\n", depList) + "\n" : "") +
+                        (fromBrokenList.Count > 0 ? "Broken mods that are fixed:\n" + string.Join("\n", fromBrokenList) + "\n" : "") +
+                        (toBrokenList.Count > 0 ? "Mods that are now Broken:\n" + string.Join("\n", toBrokenList) : "") +
+                        "!! AutoUpdate is DISABLED !!" + "\n" +
+                        "!! You must update these manually !!";
+                    MelonLogger.Error(msg);
+                    new Thread(new ThreadStart(SpawnMessage)).Start();
+                }
+                else
+                {
+                    msg =
+                        (updateList.Count > 0 ? "Downloading updates for:\n" + string.Join("\n", updateList) + "\n" : "") +
+                        (depList.Count > 0 ? "Adding the following mod dependencies:\n" + string.Join("\n", depList) + "\n" : "") +
+                        (fromBrokenList.Count > 0 ? "Moving from the broken folder:\n" + string.Join("\n", fromBrokenList) + "\n" : "") +
+                        (toBrokenList.Count > 0 ? "Moving to the broken folder:\n" + string.Join("\n", toBrokenList) : "");
+                    new Thread(new ThreadStart(SpawnMessage)).Start();
+                }
             }
+
+            if (doNotDownload.Value)
+                return;
 
 
             if (toFromBroken.Value)
